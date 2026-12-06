@@ -12,9 +12,12 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 
 // [[Rcpp::depends(RcppArmadillo)]]
+// [[Rcpp::plugins(openmp)]]
 
 # include <cmath>
 # include <RcppArmadillo.h>
+# include <omp.h>
+
 using namespace Rcpp;
 using namespace arma;
 
@@ -116,7 +119,7 @@ mat rzernike_ann(const vec& rho, const double& eps, const int& n, const int& m, 
   uword nr = rho.n_elem;
   int nq = xq.n_elem;
   int nz = (n-m)/2 + 1;      // input n is the maximum radial order required. nz is the total number to be generated
-  int nmax = std::min(2*nz, m+1); //number of modified moments that are non-zero
+  int nmax = std::min(2*nz, m+1);
   
   vec u(nr);
   u = rho % rho;
@@ -270,7 +273,7 @@ mat rzernike_ann(const vec& rho, const double& eps, const int& n, const int& m, 
 // [[Rcpp::export]]
 mat zapm(const vec& rho, const vec& theta, const double& eps, const int& maxorder=14, const int& nqplus=6) {
   
-  int j, k, nmax, mmax = maxorder/2;
+  int mmax = maxorder/2;
   int nz = maxorder/2 + 1;
   uword nr = rho.size();
   int ncol = (mmax+1)*(mmax+1);
@@ -284,6 +287,9 @@ mat zapm(const vec& rho, const vec& theta, const double& eps, const int& maxorde
   }
   if ((maxorder % 2) != 0) {
     stop("maxorder must be even");
+  }
+  if (eps < 0.0 || eps >= 1.0) {
+    stop("eps must be >=0 and strictly < 1");
   }
   
   //good enough
@@ -308,19 +314,21 @@ mat zapm(const vec& rho, const vec& theta, const double& eps, const int& maxorde
   mat RZ(nr, nz);
   
   RZ = rzernike_ann(rho, eps, maxorder, 0, xq, qwts);
+  #pragma omp parallel for
   for (int n=0; n<=maxorder; n += 2) {
-    k = (n*n)/4 + n;
+    int k = (n*n)/4 + n;
     zm.col(k) = std::sqrt(n+1.)*RZ.col(n/2);
   }
   
+  #pragma omp parallel for
   for (int m=1; m<=mmax; m++) {
-    nmax = maxorder - m;
-    nz = (nmax - m)/2 + 1;
+    int nmax = maxorder - m;
+    int nz = (nmax - m)/2 + 1;
     mat RZ(nr, nz);
     RZ = rzernike_ann(rho, eps, nmax, m, xq, qwts);
-    j = 0;
+    int j = 0;
     for (int n=m; n<= nmax; n += 2) {
-      k = ((n+m)*(n+m))/4 + n - m;
+      int k = ((n+m)*(n+m))/4 + n - m;
       zm.col(k) = std::sqrt(2.*(n+1.)) * RZ.col(j) % cosmtheta.col(m-1);
       k++;
       zm.col(k) = std::sqrt(2.*(n+1.)) * RZ.col(j) % sinmtheta.col(m-1);
@@ -413,7 +421,6 @@ mat zapm(const vec& rho, const vec& theta, const double& eps, const int& maxorde
 // [[Rcpp::export]]
 mat zapm_iso(const vec& rho, const vec& theta, const double& eps, const int& maxorder=14, const int& nqplus=6) {
   
-  int j, k, nmax;
   int nz = maxorder/2+1;
   uword nr = rho.size();
   int ncol = (maxorder+1)*(maxorder+2)/2;
@@ -428,6 +435,10 @@ mat zapm_iso(const vec& rho, const vec& theta, const double& eps, const int& max
   if (maxorder < 1) {
     stop("maxorder must be >= 1");
   }
+  if (eps < 0.0 || eps >= 1.0) {
+    stop("eps must be >=0 and strictly < 1");
+  }
+
   //good enough
   
   // get points and weights for quadrature
@@ -450,19 +461,21 @@ mat zapm_iso(const vec& rho, const vec& theta, const double& eps, const int& max
   mat RZ(nr, nz);
   
   RZ = rzernike_ann(rho, eps, maxorder, 0, xq, qwts);
+  #pragma omp parallel for
   for (int n=0; n<=maxorder; n += 2) {
-    k = (n*n+2*n)/2;
+    int k = (n*n+2*n)/2;
     zm.col(k) = std::sqrt(n+1.)*RZ.col(n/2);
   }
   
+  #pragma omp parallel for
   for (int m=1; m<=maxorder; m++) {
-    nmax = maxorder - m % 2;
-    nz = (nmax - m)/2 + 1;
+    int nmax = maxorder - m % 2;
+    int nz = (nmax - m)/2 + 1;
     mat RZ(nr, nz);
     RZ = rzernike_ann(rho, eps, nmax, m, xq, qwts);
-    j = 0;
+    int j = 0;
     for (int n=m; n<= nmax; n += 2) {
-      k = (n*n + 2*n - m)/2;
+      int k = (n*n + 2*n - m)/2;
       zm.col(k) = std::sqrt(2.*(n+1.)) * RZ.col(j) % sinmtheta.col(m-1);
       k += m;
       zm.col(k) = std::sqrt(2.*(n+1.)) * RZ.col(j) % cosmtheta.col(m-1);
